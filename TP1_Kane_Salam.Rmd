@@ -1,0 +1,491 @@
+---
+title: "TP1 : des listes à une API web"
+author: "Kane Salam"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, error = TRUE)
+library(httr2)
+library(jsonlite)
+library(dplyr)
+library(ggplot2)
+dir.create("data/raw", recursive = TRUE, showWarnings = FALSE)
+dir.create("figures", showWarnings = FALSE)
+
+# pour écrire les nombres à la française dans le texte (virgule au lieu du point)
+fr <- function(x, d = 1) format(round(x, d), nsmall = d, decimal.mark = ",", big.mark = " ")
+```
+
+# Objectifs
+
+- Créer et lire des listes, y compris imbriquées, et les transformer en tableau.
+- Interroger directement une API web, avec des paramètres, un délai maximal et de nouveaux essais.
+- Récupérer toutes les pages d'une réponse, poliment.
+- Transformer une réponse JSON imbriquée en un tableau propre.
+- Décrire les données et interpréter les résultats avec prudence.
+
+# Consignes
+
+- **Partie 1, exercice d'échauffement :** en classe, **non noté**, corrigé ensemble question par question. Les bonnes explications donnent un bonus.
+- **Partie 2, TP1 :** **noté sur 20**, travail individuel, à rendre pour **le vendredi 11 décembre**.
+- Rendez le fichier **R Markdown**, nommé `TP1_Nom_Prenom.Rmd`. Il doit se compiler (Knit) sans aucune erreur.
+- Les outils d'IA sont autorisés, mais vous devez comprendre chaque ligne : on peut vous demander d'expliquer votre code à l'oral.
+- Jusqu'à **2 points sont retirés** si : le fichier ne se compile pas, les données brutes ne sont pas enregistrées dans `data/raw/`, une clé ou un mot de passe apparaît, ou les sources et licences manquent.
+
+# Barème (partie 2)
+
+| Question | Sujet | Type | Points |
+|---|---|---|---|
+| Q1 | Une fonction d'appel réutilisable | Expliquer | 4 |
+| Q2 | Récupérer toutes les pages | Expliquer | 4 |
+| Q3 | Des enregistrements au tableau propre | Compléter | 3 |
+| Q4 | Météo quotidienne (Open-Meteo) | Compléter | 3 |
+| Q5 | Statistiques et graphiques | Écrire | 4 |
+| Q6 | Interprétation, limites et sources | Écrire | 2 |
+| **Total** | | | **20** |
+
+**Expliquer :** le code est donné, vous l'expliquez. **Compléter :** terminez la fonction ou les trous. **Écrire :** vous écrivez le code ou le texte.
+
+# Partie 1 : exercice d'échauffement (non noté)
+
+## A. Objets et listes
+
+### A1. Un vecteur et une liste (Expliquer)
+
+Exécutez le code. **Quelle est la différence entre `prices` et `student` ?**
+
+```{r a1}
+prices <- c(250, 300, 275)                      # un vecteur
+student <- list(name = "Awa", age = 22,
+                courses = c("Statistics", "Web Scraping"))   # une liste
+
+str(prices)
+str(student)
+```
+
+**Votre réponse :**
+
+`prices` est un vecteur : trois nombres, tous du même type.
+
+`student` est une liste. On peut y mettre des types différents : du texte, un nombre, et même un vecteur de cours. Ses éléments ont aussi des noms, donc on y accède avec `$`.
+
+### A2. Lire à l'intérieur d'une liste (Compléter)
+
+Remplacez chaque `BLANK` pour obtenir : le nom, le **deuxième** cours et le **dernier** prix.
+
+```{r a2}
+student$name                     # le nom
+student$courses[2]               # le deuxième cours
+prices[length(prices)]           # le dernier prix
+```
+
+**Votre réponse :**
+
+`$name` donne le nom. Pour le deuxième cours, on prend l'élément 2 (en R, on compte à partir de 1). Pour le dernier prix, on utilise `length(prices)` : ça marche même si la taille change.
+
+## B. La réponse d'une API
+
+### B1. Interroger la Banque mondiale (Expliquer)
+
+Exécutez le code. **Que fait chacune des trois lignes après `url` ?**
+
+```{r b1}
+url <- "https://api.worldbank.org/v2/country/SEN/indicator/NY.GDP.MKTP.CD?format=json&per_page=5"
+resp <- request(url) |> req_perform()
+resp_status(resp)
+data <- resp_body_json(resp)
+```
+
+**Votre réponse :**
+
+- `request(url) |> req_perform()` prépare la requête, puis l'envoie. La réponse va dans `resp`.
+- `resp_status(resp)` donne le code de statut. Ici 200, donc ça a marché.
+- `resp_body_json(resp)` transforme le texte JSON en liste R.
+
+### B2. Observer la structure (Écrire)
+
+Combien d'éléments contient `data` ? Qu'y a-t-il dans chacun ? Combien y a-t-il de pages et d'enregistrements au total ?
+
+```{r b2}
+length(data)                      # combien de morceaux dans la réponse
+str(data[[1]])                    # le premier morceau
+length(data[[2]])                 # combien d'enregistrements sur cette page
+str(data[[2]][[1]])               # à quoi ressemble un enregistrement
+data[[1]]$pages                   # nombre de pages en tout
+data[[1]]$total                   # nombre d'enregistrements en tout
+```
+
+**Votre réponse :**
+
+`data` a `r length(data)` éléments :
+
+- le premier, ce sont les métadonnées : page en cours, nombre de pages, lignes par page, total ;
+- le deuxième, ce sont les données : `r length(data[[2]])` enregistrements, un par année.
+
+Au total : **`r data[[1]]$pages` pages** et **`r data[[1]]$total` enregistrements**. Une valeur par an depuis 1960, 5 par page.
+
+### B3. Un enregistrement (Compléter)
+
+Obtenez l'année, la valeur et le nom du pays du **premier** enregistrement.
+
+```{r b3}
+records <- data[[2]]
+first <- records[[1]]
+first$date                       # l'année
+first$value                      # la valeur
+first$country$value              # le nom du pays
+```
+
+**Votre réponse :**
+
+Les enregistrements sont dans `data[[2]]`. Ensuite, on lit `date` et `value`. Le pays est une sous-liste, d'où `country$value`.
+
+Le premier enregistrement est `r first$date`, pas 1960 : l'API trie du plus récent au plus ancien. Le PIB vaut environ `r fr(first$value / 1e9)` milliards de dollars.
+
+### B4. Le PIB de 2023 (Écrire)
+
+Écrivez une fonction `gdp_of(records, year)` qui renvoie le PIB d'une année, puis appelez-la pour **2023**. (Attention : quel est le type de l'année dans les données ?)
+
+```{r b4}
+gdp_of <- function(records, year) {
+  # l'année est stockée en texte ("2023"), donc on compare avec du texte
+  for (r in records) {
+    if (r$date == as.character(year)) {
+      # une valeur null dans le JSON devient NULL en R, on renvoie plutôt NA
+      if (is.null(r$value)) return(NA_real_)
+      return(r$value)
+    }
+  }
+  NA_real_  # l'année n'est pas dans ce qu'on a téléchargé
+}
+
+gdp_of(records, 2023)
+class(records[[1]]$date)          # pour vérifier le type de l'année
+```
+
+**Votre réponse :**
+
+L'année est du texte (`"2023"`), pas un nombre. R accepte quand même `"2023" == 2023`, il convertit tout seul. Mais c'est plus sûr de convertir soi-même avec `as.character()`.
+
+Si l'année ou la valeur manque, la fonction renvoie `NA`. Pour 2023 : environ **`r fr(gdp_of(records, 2023) / 1e9)` milliards de dollars**.
+
+### B5. Des listes au tableau (Écrire)
+
+Écrivez une fonction `to_table(records)` qui renvoie un tableau à deux colonnes, `year` et `value`.
+
+```{r b5}
+to_table <- function(records) {
+  data.frame(
+    # sapply va chercher le champ dans chaque enregistrement et renvoie un vecteur
+    year  = as.integer(sapply(records, function(r) r$date)),
+    value = sapply(records, function(r) if (is.null(r$value)) NA_real_ else r$value)
+  )
+}
+
+to_table(records)
+```
+
+**Votre réponse :**
+
+`sapply` récupère le même champ dans chaque enregistrement. On obtient deux vecteurs, qu'on met dans un `data.frame`. L'année passe en entier. Les `NULL` deviennent `NA`, sinon `sapply` renvoie une liste et le tableau casse.
+
+# Partie 2 : TP1 (20 points)
+
+## C. Appeler l'API
+
+### Q1. Une fonction d'appel réutilisable (Expliquer, 4 points)
+
+Le code est donné. Exécutez-le, puis répondez (1 point chacune) :
+
+a. Que fait `!!!query` ?
+b. À quoi sert `req_timeout(30)` ?
+c. Quels codes de statut déclenchent un nouvel essai, et pourquoi pas 404 ?
+d. Que renvoie la fonction, et que se passe-t-il pour la page qui n'existe pas ?
+
+```{r get-json}
+get_json <- function(url, query = list(), retries = 3) {
+  resp <- request(url) |>
+    req_url_query(!!!query) |>
+    req_user_agent("ENSAE-course-TP1 (educational use)") |>
+    req_timeout(30) |>
+    req_retry(
+      max_tries = retries,
+      is_transient = \(r) resp_status(r) %in% c(429, 500, 502, 503, 504)
+    ) |>
+    req_perform()
+  resp_body_json(resp)
+}
+
+# essai sur une page qui n'existe pas
+tryCatch(get_json("https://api.worldbank.org/v2/this-does-not-exist"),
+         error = function(e) conditionMessage(e))
+```
+
+**Votre réponse :**
+
+**a.** `query` est une liste qui contient les paramètres de la demande envoyée à l'API, par exemple `list(format = "json", date = "2010:2023", page = 2)`. Ils disent quelles données on veut (les années 2010 à 2023) et comment les recevoir (au format JSON, page 2). La fonction `req_url_query` ne prend pas une liste : elle veut recevoir les paramètres un par un. `!!!` sert à ouvrir la liste et à donner chaque paramètre séparément, comme si on écrivait à la main `req_url_query(format = "json", date = "2010:2023", page = 2)`. Ensuite, httr2 (le package R qui sert à communiquer avec les sites web) transforme ces paramètres en texte et colle ce texte à la fin de l'adresse : il ajoute un `?`, écrit chaque paramètre sous la forme `nom=valeur` et les sépare par des `&` (ça donne `...?format=json&date=2010:2023&page=2`). On n'a donc pas besoin d'écrire l'adresse complète à la main, et on peut réutiliser la fonction `get_json` pour n'importe quelle API.
+
+**b.** On attend 30 secondes maximum. Si le serveur ne répond pas, on a une erreur au lieu de rester bloqué.
+
+**c.** Quand on envoie une demande à un site, il répond toujours avec un code de statut : un nombre qui dit si tout s'est bien passé ou non (par exemple 200 veut dire « tout va bien »). La fonction `get_json` refait la demande seulement si elle reçoit l'un de ces codes : 429, 500, 502, 503 ou 504 (c'est la liste donnée à `req_retry`). Le 429 veut dire « trop de demandes » : on a interrogé le site trop vite et il nous demande de ralentir. Les codes qui commencent par 5 veulent dire que le problème vient du site lui-même : il est surchargé, en maintenance, ou un des ordinateurs qui fait le relais ne répond pas. Dans tous ces cas, le problème est passager, donc ça vaut le coup de réessayer un peu plus tard. httr2 attend d'ailleurs un peu entre deux essais, pour laisser au site le temps de se remettre. Le 404, lui, veut dire que la page demandée n'existe pas. Elle n'existera pas davantage quelques secondes plus tard, donc réessayer ne servirait à rien et chargerait le site pour rien.
+
+**d.** Elle renvoie le JSON converti en liste R. Pour la fausse page, le serveur répond 404. httr2 en fait une erreur R, sans nouvel essai. Le `tryCatch` l'attrape et affiche juste `HTTP 404 Not Found.` Le document continue donc de compiler.
+
+### Q2. Récupérer toutes les pages (Expliquer, 4 points)
+
+Le code est donné. Exécutez-le, puis répondez (1 point chacune) :
+
+a. Comment la boucle sait-elle quand s'arrêter ?
+b. Pourquoi la réponse est-elle découpée en pages, et que perdrait-on avec la première seulement ?
+c. À quoi sert `Sys.sleep(0.5)` ?
+d. Pourquoi enregistre-t-on la réponse brute avant de nettoyer ?
+
+```{r pages}
+waemu <- c("BEN", "BFA", "CIV", "GNB", "MLI", "NER", "SEN", "TGO")
+
+wb_indicator <- function(indicator) {
+  url <- paste0("https://api.worldbank.org/v2/country/",
+                paste(waemu, collapse = ";"), "/indicator/", indicator)
+  rows <- list()
+  page <- 1
+  repeat {
+    payload <- get_json(url, list(format = "json", date = "2010:2023",
+                                  per_page = 50, page = page))
+    rows <- c(rows, payload[[2]])
+    cat("page", page, "of", payload[[1]]$pages, "\n")
+    if (page >= payload[[1]]$pages) break
+    page <- page + 1
+    Sys.sleep(0.5)
+  }
+  writeLines(toJSON(rows, auto_unbox = TRUE, null = "null"),
+             file.path("data/raw", paste0("wb_", indicator, ".json")))
+  rows
+}
+
+gdp_rows  <- wb_indicator("NY.GDP.MKTP.KD.ZG")   # croissance du PIB (% annuel)
+infl_rows <- wb_indicator("FP.CPI.TOTL.ZG")      # inflation (% annuel)
+length(gdp_rows)
+```
+
+**Votre réponse :**
+
+**a.** L'API n'envoie pas toutes les lignes d'un coup : elle les découpe en groupes de 50 lignes au maximum, appelés pages. Ici on a 112 lignes, donc 3 pages : la page 1 contient les lignes 1 à 50, la page 2 les lignes 51 à 100 et la page 3 les lignes 101 à 112. Chaque demande ne rapporte qu'une seule page. À chaque demande, l'API renvoie deux choses, rangées dans `payload`. D'abord les données, dans `payload[[2]]` : ce sont les chiffres qu'on veut vraiment, une ligne par pays et par année (par exemple la croissance du PIB du Sénégal en 2023). Ensuite les métadonnées, dans `payload[[1]]` : elles ne parlent d'aucun pays ni d'aucune année, elles décrivent la réponse dans son ensemble. Pour notre requête, on y lit le numéro de la page qu'on vient de recevoir (`page`, par exemple 1), le nombre total de pages (`pages`, 3), le nombre de lignes par page (`per_page`, 50), le nombre total de lignes (`total`, 112), la base de la Banque mondiale d'où viennent les chiffres (`sourceid`) et la date de leur dernière mise à jour (`lastupdated`). C'est `payload[[1]]$pages`, le nombre total de pages, qui sert à arrêter la boucle. La boucle `repeat` se répète sans fin jusqu'à ce qu'on lui dise d'arrêter. À chaque tour, elle demande une page, met ses données de côté dans `rows`, puis vérifie si c'était la dernière page (`page >= payload[[1]]$pages`). Si oui, `break` arrête la boucle. Sinon, elle passe à la page suivante. Ici, la boucle s'arrête après la page 3 pour les deux indicateurs, comme on le voit dans l'affichage.
+
+**b.** L'API limite la taille de chaque réponse (50 lignes ici). On a 8 pays sur 14 ans, soit 112 lignes, donc 3 pages. Avec la première seule, on n'aurait que 50 lignes. Comme elles sont triées par pays, le Mali, le Niger, le Sénégal et le Togo manqueraient. Et sans aucun message d'erreur.
+
+**c.** C'est une pause d'une demi-seconde entre deux pages. Ça évite de surcharger le serveur et de se faire bloquer (erreur 429).
+
+**d.** Si on se trompe en nettoyant, on peut repartir du fichier brut sans rappeler l'API. Et la Banque mondiale révise ses chiffres : le fichier garde ce qu'on a reçu ce jour-là. Petite remarque : `toJSON` arrondit à 4 décimales par défaut. Pour la météo, on a mis `digits = NA` pour garder les valeurs exactes.
+
+## D. Construire les tableaux
+
+### Q3. Des enregistrements au tableau propre (Compléter, 3 points)
+
+Complétez la fonction `rows_to_df(rows, name)` : elle renvoie les colonnes `iso3`, `country`, `year` et une colonne de valeurs nommée `name`. Expliquez ensuite en deux lignes ce que devient une valeur manquante.
+
+```{r table}
+# petite fonction utilitaire : le JSON null arrive en NULL dans R, on le remplace par NA
+na_si_null <- function(x) if (is.null(x)) NA_real_ else x
+
+rows_to_df <- function(rows, name) {
+  df <- data.frame(
+    iso3    = sapply(rows, function(r) r$countryiso3code),
+    country = sapply(rows, function(r) r$country$value),
+    year    = as.integer(sapply(rows, function(r) r$date)),   # l'année arrive en texte
+    value   = sapply(rows, function(r) na_si_null(r$value))
+  )
+  # on renomme "value" avec le nom voulu, sinon les deux tableaux auraient la même colonne
+  names(df)[names(df) == "value"] <- name
+  df
+}
+
+gdp  <- rows_to_df(gdp_rows, "gdp_growth")
+infl <- rows_to_df(infl_rows, "inflation")
+wb   <- inner_join(gdp, infl, by = c("iso3", "country", "year"))
+
+dim(wb)
+colSums(is.na(wb))
+```
+
+**Votre réponse :**
+
+**Que devient une valeur manquante ?**
+
+Il arrive que la Banque mondiale n'ait pas de chiffre pour un pays et une année donnés : la ligne existe quand même, mais sans valeur. Dans le JSON, cette valeur manquante s'écrit `null`, R la lit comme `NULL`, et notre petite fonction `na_si_null` la remplace par `NA` dans le tableau. La ligne reste donc là, avec un `NA` à la place du chiffre.
+
+Ici `colSums(is.na(wb))`, qui compte les `NA` de chaque colonne, ne donne que des zéros : pour ces 8 pays entre 2010 et 2023, les deux indicateurs sont complets, et on garde bien `r nrow(wb)` lignes après la fusion des deux tableaux. Nous avons quand même mis `na.rm = TRUE` en Q5, par sécurité.
+
+### Q4. Météo quotidienne (Open-Meteo) (Compléter, 3 points)
+
+Complétez la fonction `get_weather(latitude, longitude, year)`. Appelez-la ensuite pour une ville et une année **autres que Dakar 2023**, et dites où vous avez trouvé les coordonnées.
+
+```{r weather}
+get_weather <- function(latitude, longitude, year) {
+  raw <- get_json(
+    "https://archive-api.open-meteo.com/v1/archive",
+    list(
+      latitude   = latitude,
+      longitude  = longitude,
+      start_date = paste0(year, "-01-01"),   # du 1er janvier...
+      end_date   = paste0(year, "-12-31"),   # ...au 31 décembre
+      daily      = "temperature_2m_max,temperature_2m_min,precipitation_sum",
+      timezone   = "auto"
+    )
+  )
+
+  # on garde la réponse brute ; digits = NA sinon toJSON arrondit à 4 décimales
+  writeLines(toJSON(raw, auto_unbox = TRUE, null = "null", digits = NA),
+             "data/raw/weather.json")
+
+  # les données du jour sont dans raw$daily, une liste par variable
+  d <- raw$daily
+  data.frame(
+    date = as.Date(unlist(d$time)),
+    tmax = sapply(d$temperature_2m_max, na_si_null),
+    tmin = sapply(d$temperature_2m_min, na_si_null),
+    rain = sapply(d$precipitation_sum, na_si_null)
+  )
+}
+
+# Ziguinchor (Casamance), année 2022
+weather <- get_weather(latitude = 12.568, longitude = -16.273, year = 2022)
+dim(weather)
+head(weather)
+```
+
+**Votre réponse :**
+
+On a pris **Ziguinchor, en 2022**. La saison des pluies y est très marquée, c'est plus intéressant que Dakar.
+
+Les coordonnées (12,568 N et -16,273) viennent de l'API de géocodage d'Open-Meteo, basée sur GeoNames : <https://geocoding-api.open-meteo.com/v1/search?name=Ziguinchor>.
+
+On obtient `r nrow(weather)` lignes, une par jour, et 4 colonnes.
+
+## E. Analyse
+
+### Q5. Statistiques et graphiques (Écrire, 4 points)
+
+Complétez les quatre fonctions (1 point chacune).
+
+```{r stats}
+summary_by_country <- function(wb) {
+  wb |>
+    group_by(country) |>
+    summarise(
+      n          = sum(!is.na(gdp_growth)),   # nombre de valeurs vraiment renseignées
+      moyenne    = round(mean(gdp_growth, na.rm = TRUE), 2),
+      mediane    = round(median(gdp_growth, na.rm = TRUE), 2),
+      ecart_type = round(sd(gdp_growth, na.rm = TRUE), 2)
+    ) |>
+    arrange(desc(moyenne))                     # du plus rapide au plus lent
+}
+
+plot_growth <- function(wb) {
+  ggplot(wb, aes(x = year, y = gdp_growth, colour = country)) +
+    geom_hline(yintercept = 0, linetype = "dashed", colour = "grey50") +  # repère des récessions
+    geom_line() +
+    geom_point(size = 1) +
+    labs(title = "Croissance du PIB réel dans les pays de l'UEMOA, 2010-2023",
+         x = "Année", y = "Croissance du PIB (% par an)", colour = "Pays",
+         caption = "Source : Banque mondiale, WDI (NY.GDP.MKTP.KD.ZG)") +
+    theme_minimal()
+}
+
+plot_monthly_rain <- function(weather) {
+  # noms des mois écrits à la main, pour ne pas dépendre de la langue de l'ordi
+  mois_fr <- c("janv.", "févr.", "mars", "avr.", "mai", "juin",
+               "juil.", "août", "sept.", "oct.", "nov.", "déc.")
+  pluie_mois <- weather |>
+    mutate(mois = factor(mois_fr[as.integer(format(date, "%m"))], levels = mois_fr)) |>
+    group_by(mois) |>
+    summarise(pluie = sum(rain, na.rm = TRUE))
+
+  ggplot(pluie_mois, aes(x = mois, y = pluie)) +
+    geom_col(fill = "steelblue") +
+    labs(title = "Pluie totale par mois à Ziguinchor en 2022",
+         x = "Mois", y = "Précipitations (mm)",
+         caption = "Source : Open-Meteo, Historical Weather API") +
+    theme_minimal()
+}
+
+test_growth_inflation <- function(wb) {
+  # Spearman travaille sur les rangs, donc pas besoin d'une relation linéaire
+  cor.test(wb$gdp_growth, wb$inflation, method = "spearman")
+}
+
+summary_by_country(wb)
+# on affiche les deux graphiques et on les enregistre dans figures/
+g_croissance <- plot_growth(wb)
+ggsave("figures/croissance_pib_r.png", g_croissance, width = 9, height = 5, dpi = 150, bg = "white")
+g_croissance
+
+g_pluie <- plot_monthly_rain(weather)
+ggsave("figures/pluie_par_mois_r.png", g_pluie, width = 9, height = 4, dpi = 150, bg = "white")
+g_pluie
+test_growth_inflation(wb)
+```
+
+```{r chiffres, include=FALSE}
+# quelques chiffres qu'on réutilise dans le texte, pour ne pas les recopier à la main
+resume <- summary_by_country(wb)
+sp     <- test_growth_inflation(wb)
+
+croiss    <- function(iso, an) wb$gdp_growth[wb$iso3 == iso & wb$year == an]
+civ_2011  <- croiss("CIV", 2011)
+mali_2020 <- croiss("MLI", 2020)
+bfa_2022  <- wb$inflation[wb$iso3 == "BFA" & wb$year == 2022]
+
+mois_long  <- c("janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+                "août", "septembre", "octobre", "novembre", "décembre")
+pluie_mois <- tapply(weather$rain, as.integer(format(weather$date, "%m")), sum, na.rm = TRUE)
+pluie_tot  <- sum(weather$rain, na.rm = TRUE)
+part_saison <- sum(pluie_mois[6:10]) / pluie_tot * 100   # juin à octobre
+```
+
+**Votre réponse :**
+
+Dans cette question, nous écrivons quatre fonctions. Chacune produit un résultat :
+
+1. un tableau avec la croissance moyenne de chaque pays ;
+2. un graphique de la croissance de chaque pays, année par année ;
+3. un graphique de la pluie tombée chaque mois à Ziguinchor ;
+4. un test pour savoir si la croissance et l'inflation sont liées.
+
+Pour chaque fonction, nous expliquons comment nous l'avons écrite, pourquoi, et ce que montre le résultat :
+
+- **Tableau des statistiques de croissance par pays (`summary_by_country`).** Cette fonction calcule, pour chaque pays, quatre chiffres sur sa croissance entre 2010 et 2023 : le nombre d'années disponibles, la moyenne, la médiane et l'écart-type. Pour cela, nous regroupons les lignes par pays (`group_by(country)`), puis nous calculons les quatre chiffres dans chaque groupe (`summarise`). Pour compter les années, nous utilisons `sum(!is.na(gdp_growth))`, qui ne compte que les années où il y a vraiment un chiffre : une année sans valeur (`NA`) n'est pas comptée. Chaque pays a bien ses 14 années. Nous classons ensuite les pays de la croissance moyenne la plus forte à la plus faible (`arrange(desc(moyenne))`), pour que le tableau soit plus facile à lire. Enfin, l'écart-type calculé par `sd` est celui d'un échantillon : il divise par n - 1.
+- **Graphique de la croissance de chaque pays de 2010 à 2023 (`plot_growth`).** Cette fonction trace une courbe par pays, qui montre sa croissance année par année. Nous ajoutons une ligne en pointillés à 0 % : quand une courbe passe en dessous, le pays est en récession. Les courbes se croisent beaucoup, mais trois choses ressortent. La Côte d'Ivoire chute fortement en 2011 (`r fr(civ_2011)` %), l'année de la crise qui a suivi l'élection présidentielle. Tous les pays ralentissent en 2020 à cause du Covid, et le Mali est le seul à passer sous zéro (`r fr(mali_2020)` %). Enfin, la croissance du Niger varie énormément : `r fr(croiss("NER", 2021))` % en 2021, `r fr(croiss("NER", 2022))` % en 2022, puis `r fr(croiss("NER", 2023))` % en 2023.
+- **Graphique de la pluie totale par mois à Ziguinchor en 2022 (`plot_monthly_rain`).** Cette fonction additionne la pluie tombée chaque jour pour obtenir le total de chaque mois, puis l'affiche en barres. Pour cela, nous retrouvons le mois de chaque jour à partir de sa date (`format(date, "%m")`), puis nous additionnons la pluie mois par mois. Le résultat est très net : il ne pleut pas du tout de janvier à avril, et `r fr(part_saison, 0)` % de la pluie de l'année tombe entre juin et octobre. Le mois le plus pluvieux est `r mois_long[which.max(pluie_mois)]`, avec `r fr(max(pluie_mois), 0)` mm, sur un total de `r fr(pluie_tot, 0)` mm pour l'année.
+- **Test du lien entre croissance et inflation (`test_growth_inflation`).** Cette fonction vérifie si la croissance et l'inflation ont tendance à monter ou à baisser ensemble. Nous utilisons pour cela le test de Spearman (`cor.test(..., method = "spearman")`). Ce test ne compare pas directement les chiffres : il les remplace par leur classement (le plus petit, le deuxième plus petit, etc.). Une valeur très éloignée des autres ne pèse donc pas plus lourd que les autres, ce qui est utile ici car nous en avons quelques-unes, comme le `r fr(civ_2011)` % de la Côte d'Ivoire en 2011 ou les `r fr(bfa_2022)` % d'inflation du Burkina Faso en 2022. Ce test ne suppose pas non plus que le lien entre les deux soit une ligne droite.
+
+### Q6. Interprétation, limites et sources (Écrire, 2 points)
+
+Avec des chiffres tirés de vos propres résultats :
+
+1. Quels pays ont connu la croissance la plus forte et la plus faible ? Y a-t-il un lien entre croissance et inflation, et que signifie la p-valeur ? (1 pt)
+2. Donnez deux limites de votre analyse et citez vos sources avec leurs licences. (1 pt)
+
+**Votre réponse :**
+
+**1.** La **Côte d'Ivoire** a la plus forte croissance moyenne : `r fr(resume$moyenne[1], 2)` % par an. Le Niger est juste derrière (`r fr(resume$moyenne[2], 2)` %). Le **Mali** a la plus faible : `r fr(resume$moyenne[nrow(resume)], 2)` %. La Côte d'Ivoire est aussi la plus irrégulière (écart-type de `r fr(resume$ecart_type[resume$country == "Cote d'Ivoire"], 2)`), à cause de 2011.
+
+Le rho de Spearman vaut **`r fr(sp$estimate, 2)`** : un lien négatif, mais très faible. La **p-valeur est de `r fr(sp$p.value, 2)`**. S'il n'y avait aucun lien, on aurait `r fr(sp$p.value * 100, 0)` % de chances de voir une corrélation aussi forte par hasard. C'est plus que 5 %, donc le lien n'est pas significatif. Ça ne prouve pas qu'il n'existe pas.
+
+**2. Limites**
+
+- **Le test est trop sûr de lui.** Le test traite les `r nrow(wb)` lignes (un pays pour une année) comme si chacune apportait une information totalement nouvelle. Ce n'est pas le cas : la croissance d'un pays une année ressemble beaucoup à celle de l'année suivante, et certains événements touchent tous les pays en même temps, comme le Covid en 2020 ou la hausse des prix en 2022. Nous avons donc en réalité moins d'information que `r nrow(wb)` lignes, et la vraie p-valeur serait encore plus grande que `r fr(sp$p.value, 2)`. Cela ne change pas notre conclusion : nous ne trouvons toujours pas de lien.
+- **L'inflation varie peu.** Les huit pays utilisent la même monnaie, le franc CFA, dont la valeur est fixée par rapport à l'euro, et ont la même banque centrale, la BCEAO. Leur inflation reste donc basse et proche d'un pays à l'autre (`r fr(median(wb$inflation), 1)` % en médiane). Quand une variable bouge peu, il est difficile de voir si elle évolue en même temps qu'une autre.
+- **Un lien n'est pas une cause.** Même si nous avions trouvé un lien entre croissance et inflation, cela ne prouverait pas que l'une provoque l'autre.
+- **Les données sont des estimations.** La Banque mondiale corrige régulièrement ses chiffres de croissance. Pour la météo, les chiffres ne sont pas relevés par une station météo installée à Ziguinchor. Ils sont calculés par un modèle (ERA5, du programme européen Copernicus) qui combine des observations du monde entier et estime le temps qu'il a fait sur des carrés d'environ 30 km de côté. Nous avons donc une estimation pour le carré qui contient Ziguinchor, pas une mesure prise dans la ville. De plus, nous n'avons qu'une seule ville et une seule année : nos chiffres décrivent l'année 2022 à Ziguinchor, pas le climat habituel de la Casamance.
+
+**Sources et licences** (données du `r Sys.Date()`)
+
+- **Banque mondiale**, World Development Indicators, API v2 (<https://api.worldbank.org/v2/>) : `NY.GDP.MKTP.KD.ZG`, `FP.CPI.TOTL.ZG` et `NY.GDP.MKTP.CD`. Licence **CC BY 4.0**.
+- **Open-Meteo**, Historical Weather API (<https://archive-api.open-meteo.com/v1/archive>), données ERA5 de Copernicus. Licence **CC BY 4.0**.
+- **Open-Meteo Geocoding API**, basée sur GeoNames. Licence **CC BY 4.0**.
+
+Les données brutes sont dans `data/raw/`. Aucune clé d'API n'est utilisée.
