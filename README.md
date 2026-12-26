@@ -20,7 +20,7 @@ Ce dépôt regroupe mes TP du cours de web scraping. Chaque TP a son propre doss
 ├── TP_FastAPI/
 │   ├── app/                   # schemas, utils, services, routers, main
 │   ├── check.py               # vérification : python check.py
-│   ├── TP_FastAPI_FR.ipynb    # l'énoncé, avec mes réponses
+│   ├── TP_FastAPI_Kane_Salam.ipynb  # mon travail (énoncé + mes réponses)
 │   ├── requirements.txt
 │   └── README_FR.md
 └── README.md

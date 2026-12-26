@@ -1,6 +1,6 @@
 # TP : un projet FastAPI en dossiers (non noté)
 
-Ouvrez **TP_FastAPI_FR.ipynb** : il explique l'objectif, le plan et les cinq questions.
+Ouvrez **TP_FastAPI_Kane_Salam.ipynb** (l'énoncé avec mes réponses) : il explique l'objectif, le plan et les cinq questions.
 Si vous êtes bloqué, ouvrez **TP_FastAPI_Hints_FR.ipynb** (un indice à la fois).
 
 Ouvrez un terminal dans ce dossier (vous devez voir `app`, `check.py`, `requirements.txt`).
