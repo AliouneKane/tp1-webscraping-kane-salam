@@ -22,7 +22,7 @@ Ce dépôt regroupe mes TP du cours de web scraping. Chaque TP a son propre doss
 │   ├── check.py               # vérification : python check.py
 │   ├── TP_FastAPI_Kane_Salam.ipynb  # mon travail (énoncé + mes réponses)
 │   ├── requirements.txt
-│   └── README_FR.md
+│   └── README.md
 └── README.md
 ```
 
